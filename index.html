@@ -287,7 +287,10 @@ body { padding:18px; }
 
   <section class="ob-card" id="topplista">
     <h2>Topplista öl</h2>
-    <p class="ob-note">Alla öl du betygsatt, efter ditt snittbetyg. Vid lika betyg går öl du druckit fler gånger först. Klicka på ett öl för att öppna det på Untappd. Klick på en ölstil, humlesort, ett bryggeri eller land på andra flikar leder hit med filtret satt.</p>
+    <p class="ob-note">Alla öl du betygsatt, efter ditt snittbetyg. Sökrutan letar i namn, bryggeri, stil, land och humle – flera ord smalnar av. Vid lika betyg går öl du druckit fler gånger först. Klicka på ett öl för att öppna det på Untappd. Klick på en ölstil, humlesort, ett bryggeri eller land på andra flikar leder hit med filtret satt.</p>
+    <div class="ob-tools">
+      <input class="ob-search" id="sok-ol" type="search" placeholder="Sök öl, bryggeri, stil, land eller humle" aria-label="Sök bland dina öl" autocomplete="off">
+    </div>
     <div class="ob-tools">
       <select class="ob-select" id="filter-stil" aria-label="Öltyp" data-source="ol_topp"></select>
       <select class="ob-select" id="filter-understil" aria-label="Stil" data-source="ol_topp"></select>
@@ -667,9 +670,22 @@ const TOPPFILTER = [
 const topState = { stil: '', understil: '', bryggeri: '', land: '', humle: '', arom: '' };
 TOPPFILTER.forEach((f) => { f.el = document.getElementById(f.sel); f.el.addEventListener('change', () => { topState[f.key] = f.el.value; drawTop(); }); });
 const btnRensa = document.getElementById('filter-rensa');
-const nollstall = () => TOPPFILTER.forEach((f) => { topState[f.key] = ''; });
+const nollstall = () => { TOPPFILTER.forEach((f) => { topState[f.key] = ''; }); if (sokOl) { sokOl.value = ''; sokOrd = []; } };
 btnRensa.addEventListener('click', () => { nollstall(); drawTop(); });
-const traffar = (r, utom) => TOPPFILTER.every((f) => f.key === utom || !topState[f.key] || f.varden(r).includes(topState[f.key]));
+// Fritextsök: alla ord måste finnas någonstans (öl, bryggeri, stil, land, humle, arom); skiftläge och accenter spelar ingen roll
+const normalisera = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ');
+const sokOl = document.getElementById('sok-ol');
+let sokOrd = [];
+const sokText = new WeakMap();
+const textFor = (r) => {
+  let t = sokText.get(r);
+  if (t === undefined) { t = ' ' + normalisera([r.ol, r.bryggeri, r.stil, r.stilfamilj, r.land, landSv(r.land), String(r.humle || '').replace(/\|/g, ' '), String(r.aromer || '').replace(/\|/g, ' ')].join(' ')); sokText.set(r, t); }
+  return t;
+};
+const traffarSok = (r) => !sokOrd.length || sokOrd.every((w) => textFor(r).includes(w));
+let sokTimer;
+sokOl.addEventListener('input', () => { clearTimeout(sokTimer); sokTimer = setTimeout(() => { sokOrd = normalisera(sokOl.value).split(' ').filter(Boolean); drawTop(); }, 120); });
+const traffar = (r, utom) => traffarSok(r) && TOPPFILTER.every((f) => f.key === utom || !topState[f.key] || f.varden(r).includes(topState[f.key]));
 // Visa topplistan filtrerad på ett värde, t.ex. visaITopplista({ humle: 'Citra' }) – används av diagram och tabeller
 function visaITopplista(val) {
   nollstall(); Object.assign(topState, val);
@@ -690,7 +706,7 @@ function drawTop() {
   const table = document.getElementById('tabell-topp');
   const tbody = table.querySelector('tbody');
   const d = dash.data('ol_topp');
-  btnRensa.hidden = !TOPPFILTER.some((f) => topState[f.key]);
+  btnRensa.hidden = !TOPPFILTER.some((f) => topState[f.key]) && !sokOrd.length;
   if (d.status !== 'ok') {
     const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 8;
     if (d.status === 'loading') { td.className = 'dash-skeleton'; td.textContent = '—'; } else { const f = document.createElement('div'); f.className = 'ob-fail'; f.textContent = 'Failed to load'; td.appendChild(f); }
@@ -706,7 +722,7 @@ function drawTop() {
     f.el.hidden = (f.key === 'humle' || f.key === 'arom') && !lista.length && !topState[f.key];
   }
   TOPPFILTER.forEach((f) => { topState[f.key] = f.el.value; });
-  btnRensa.hidden = !TOPPFILTER.some((f) => topState[f.key]);
+  btnRensa.hidden = !TOPPFILTER.some((f) => topState[f.key]) && !sokOrd.length;
   const rows = all.filter((r) => traffar(r));
   const shown = rows.slice(0, 100);
   document.getElementById('topp-antal').textContent = rows.length > shown.length ? `Visar ${f0(shown.length)} av ${f0(rows.length)}` : `${f0(rows.length)} öl`;
